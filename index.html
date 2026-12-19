@@ -21,8 +21,10 @@ window.EDGE = (function(){
     var saved = {}; try{ saved = JSON.parse(localStorage.getItem('ytt.edge')) || {}; }catch(e){}
     var E = {top: saved.top != null ? saved.top : 36, bottom: saved.bottom != null ? saved.bottom : 48,
              manual: typeof saved.on === 'boolean' ? saved.on : null,   /* 사용자가 직접 켜고 끈 값 (없으면 자동) */
-             android: saved.android || 0, kb: 0, maxH: innerHeight, vk: 'virtualKeyboard' in navigator, kbLog: []};
+             android: saved.android || 0, kb: 0, maxH: innerHeight, vk: 'virtualKeyboard' in navigator, kbLog: [],
+             kbh: typeof saved.kbh === 'number' ? saved.kbh : null};   /* 키보드 높이를 못 받을 때 쓸 값 (없으면 화면 높이로 어림) */
     E.auto = function(){ return E.android >= 15; };
+    E.kbGuess = function(){ return E.kbh != null ? E.kbh : Math.round(E.maxH * 0.42); };
     E.isOn = function(){ return E.manual != null ? E.manual : E.auto(); };
     E.apply = function(){
       var root = document.documentElement.style, on = E.isOn();
@@ -51,7 +53,7 @@ window.EDGE = (function(){
         }
       }catch(e){ E.vk = false; }
     }
-    E.save = function(){ try{ localStorage.setItem('ytt.edge', JSON.stringify({on:E.manual, top:E.top, bottom:E.bottom, android:E.android})); }catch(e){} E.apply(); };
+    E.save = function(){ try{ localStorage.setItem('ytt.edge', JSON.stringify({on:E.manual, top:E.top, bottom:E.bottom, android:E.android, kbh:E.kbh})); }catch(e){} E.apply(); };
     E.apply();
     addEventListener('resize', E.apply);
     /* 실제 안드로이드 버전 묻기 (한 번 알면 저장해 두고 다음부터 바로 씀) */
@@ -342,6 +344,8 @@ img.emoji{height:1.25em;width:auto;vertical-align:-.25em;margin:0 .05em;object-f
 .cm .x .ic{width:16px;height:16px}
 .c-bar{display:flex;align-items:center;gap:4px;padding:8px 12px calc(8px + var(--sab));border-top:1px solid var(--line)}
 .c-bar .ibtn{color:var(--accent)}
+.cov.kb .c-bar{padding-bottom:8px}
+.cov.kb{box-shadow:0 50vh 0 50vh var(--bg)}   /* 올린 창 아래(키보드 자리)로 뒤 화면이 비치지 않게 */
 .tbtn{font-weight:800;font-size:13px;width:auto;padding:0 10px;border-radius:999px}
 .tbtn.on{background:var(--accent-soft)}
 .vbtn{display:inline-flex;align-items:center;justify-content:center;border:0;background:none;color:var(--accent);width:38px;height:38px;padding:0;border-radius:50%;flex:none}
@@ -3680,10 +3684,24 @@ function openCompose({replyTo = null, redraft = null, edit = null, quote = null}
     const off = window.innerHeight - vv.height;
     if (Date.now() - replyToggleAt < 1000) recordDiag('compose-viewport', {height:vv.height, offset:vv.offsetTop});
     /* 삼성 인터넷 웹앱(안드로이드 15+)처럼 키보드가 떠도 화면이 안 줄어드는 경우: 알려 받은 키보드 높이만큼 위로 */
-    const kb = window.EDGE && window.EDGE.isOn() ? window.EDGE.kb : 0;
+    const E = window.EDGE, edgeOn = !!(E && E.isOn());
+    let kb = edgeOn ? E.kb : 0;
+    /* 키보드 높이도 0으로 오는 경우: 글 입력칸에 커서가 있고 화면도 안 줄었으면 키보드가 덮고 있다고 보고,
+       설정의 '키보드 높이'만큼 올림 (아래 버튼 줄까지 키보드 바로 위에 붙도록) */
+    /* (한 번이라도 키보드 높이를 제대로 알려 준 휴대폰이면 0은 '키보드 내려감'이라는 뜻이니 어림하지 않음) */
+    const kbKnown = edgeOn && E.kbLog.some(v => v > 0);
+    if (edgeOn && !kb && !kbKnown && off <= 120 && window.innerHeight >= E.maxH - 150 && typingIn()) kb = E.kbGuess();
+    const prevH = ov.style.height;
     if (kb > 0 && off <= 120){ ov.style.height = (window.innerHeight - kb) + 'px'; ov.style.top = '0px'; }
     else if (off > 120){ ov.style.height = vv.height + 'px'; ov.style.top = vv.offsetTop + 'px'; }
     else { ov.style.height = ''; ov.style.top = ''; }
+    ov.classList.toggle('kb', kb > 0 && off <= 120);
+    /* 창이 줄어들었으면 커서 있는 줄이 키보드 위에 보이게 */
+    if (ov.style.height !== prevH && document.activeElement === ta) requestAnimationFrame(() => { if (!closed) update({followCaret:true}); });
+  };
+  const typingIn = () => {
+    const a = document.activeElement;
+    return !!a && ov.contains(a) && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit)$/.test(a.type)));
   };
   let closed = false, ovId = 0;
   const shut = () => {
@@ -3751,6 +3769,8 @@ function openCompose({replyTo = null, redraft = null, edit = null, quote = null}
   ovId = pushOverlay(() => { if (shut()) leave(); });
   if (vv){ vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit(); }
   addEventListener('ytt-kb', fit);
+  /* 입력칸에 들어가고 나올 때(키보드가 뜨고 내려갈 때)도 다시 맞춤 */
+  if (vv){ ov.addEventListener('focusin', fit); ov.addEventListener('focusout', () => setTimeout(() => { if (!closed) fit(); }, 50)); }
   paintCw(); applyAcc(true); paintMedia(); paintPoll();
   if (quoteLink){ ta.value = '\n\n' + (quote.url || quote.uri); update(); }
   setTimeout(() => { ta.focus(); const L = quoteLink ? 0 : ta.value.length; ta.setSelectionRange(L, L); remember(); }, 60);
@@ -5002,6 +5022,13 @@ function mainSettings(root){
       show(); return r;
     };
     sE.append(stepRow('위쪽 (상태 표시줄)', 'top'), stepRow('아래쪽 (버튼 줄)', 'bottom'));
+    /* 키보드 높이를 브라우저가 알려 주지 않을 때 글쓰기 창을 얼마나 올릴지 */
+    const kbRow = h(`<div class="srow"><span class="t"><b>키보드 높이 (글쓰기 창)</b><small></small></span><button class="mini" type="button">−</button><button class="mini" type="button">+</button></div>`);
+    const kbShow = () => { $('small', kbRow).textContent = E.kb > 0 ? `브라우저가 알려 준 ${E.kb}px 사용 중` : E.kbGuess() + 'px' + (E.kbh == null ? ' (자동)' : ''); };
+    const [kbMinus, kbPlus] = kbRow.querySelectorAll('button');
+    kbMinus.onclick = () => { E.kbh = Math.max(120, E.kbGuess() - 10); E.save(); kbShow(); };
+    kbPlus.onclick = () => { E.kbh = Math.min(600, E.kbGuess() + 10); E.save(); kbShow(); };
+    kbShow(); sE.append(kbRow);
     reset = linkRow('refresh', '자동으로 되돌리기', '안드로이드 버전에 맞춰 알아서 켜고 꺼요', () => {
       E.manual = null; E.save(); reset.hidden = true;
       $('small', tgl).textContent = '지금은 자동으로 정해져요'; $('input', tgl).checked = E.isOn();

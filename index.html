@@ -24,7 +24,7 @@ window.EDGE = (function(){
              android: saved.android || 0, kb: 0, maxH: innerHeight, vk: 'virtualKeyboard' in navigator, kbLog: [],
              kbh: typeof saved.kbh === 'number' ? saved.kbh : null};   /* 키보드 높이를 못 받을 때 쓸 값 (없으면 화면 높이로 어림) */
     E.auto = function(){ return E.android >= 15; };
-    E.kbGuess = function(){ return E.kbh != null ? E.kbh : Math.round(E.maxH * 0.42); };
+    E.kbGuess = function(){ return E.kbh != null ? E.kbh : Math.round(E.maxH * 0.34); };
     E.isOn = function(){ return E.manual != null ? E.manual : E.auto(); };
     E.apply = function(){
       var root = document.documentElement.style, on = E.isOn();
@@ -3771,6 +3771,31 @@ function openCompose({replyTo = null, redraft = null, edit = null, quote = null}
   addEventListener('ytt-kb', fit);
   /* 입력칸에 들어가고 나올 때(키보드가 뜨고 내려갈 때)도 다시 맞춤 */
   if (vv){ ov.addEventListener('focusin', fit); ov.addEventListener('focusout', () => setTimeout(() => { if (!closed) fit(); }, 50)); }
+  /* 키보드가 뜨고 내려갈 때 브라우저가 주는 값을 '문제 확인용 기록'에 남김 (한 번 열 때 최대 30개, 값이 바뀔 때만) */
+  if (vv){
+    let probes = 0, lastProbe = '';
+    const vkApi = navigator.virtualKeyboard;
+    const onVv = () => probe('vv-resize'), onWin = () => probe('win-resize'), onVk = () => probe('vk-change');
+    const probe = why => {
+      if (closed){ vv.removeEventListener('resize', onVv); removeEventListener('resize', onWin); if (vkApi) vkApi.removeEventListener('geometrychange', onVk); return; }
+      if (probes >= 30) return;
+      const a = document.activeElement;
+      const d = {innerH:innerHeight, vvH:Math.round(vv.height), vvTop:Math.round(vv.offsetTop), clientH:document.documentElement.clientHeight,
+        vkH:vkApi ? Math.round(vkApi.boundingRect.height) : null, overlays:vkApi ? !!vkApi.overlaysContent : null,
+        lift:ov.classList.contains('kb') ? ov.style.height : '', active:a ? a.tagName.toLowerCase() : ''};
+      const sig = JSON.stringify(d);
+      if (sig === lastProbe && why !== 'focusin' && why !== 'focusout') return;
+      lastProbe = sig; probes++;
+      recordDiag('kb-probe', {why, ...d});
+    };
+    probe('open');
+    ov.addEventListener('focusin', () => { probe('focusin'); setTimeout(() => probe('focusin+0.6s'), 600); setTimeout(() => probe('focusin+1.5s'), 1500); });
+    ov.addEventListener('focusout', () => { probe('focusout'); setTimeout(() => probe('focusout+0.6s'), 600); });
+    vv.addEventListener('resize', onVv);
+    addEventListener('resize', onWin);
+    if (vkApi) vkApi.addEventListener('geometrychange', onVk);
+    ov.addEventListener('touchstart', () => probe('touch'), {passive:true});
+  }
   paintCw(); applyAcc(true); paintMedia(); paintPoll();
   if (quoteLink){ ta.value = '\n\n' + (quote.url || quote.uri); update(); }
   setTimeout(() => { ta.focus(); const L = quoteLink ? 0 : ta.value.length; ta.setSelectionRange(L, L); remember(); }, 60);

@@ -2700,7 +2700,7 @@ async function saveNote(id, text, acc = cur()){
   const r = await api(`/api/v1/accounts/${id}/note`, {method:'POST', body:{comment:text}, acc});
   return (r && r.note) || '';
 }
-function memoCard(a, note, {acc = cur(), showWho = false, onSaved = null} = {}){
+function memoCard(a, note, {acc = cur(), showWho = false, onSaved = null, emptyText = null, hint = null} = {}){
   const box = h(`<div class="memo"><div class="mhead">${ic('memo')}<span>내 메모</span><span class="mwho"></span><button class="mini" type="button"></button></div><div class="mbody"></div></div>`);
   if (showWho){ $('.mwho', box).append('· ', richName(a)); }
   const btn = $('.mhead .mini', box), body = $('.mbody', box);
@@ -2708,13 +2708,14 @@ function memoCard(a, note, {acc = cur(), showWho = false, onSaved = null} = {}){
   const view = () => {
     body.replaceChildren();
     if (text){ const t = document.createElement('div'); t.className = 'mtext'; t.textContent = text; body.append(t); }
-    else body.append(h('<div class="mempty">이 계정에 대해 기억할 것을 적어 두세요. 나만 볼 수 있어요.</div>'));
+    else { const m = h('<div class="mempty">이 계정에 대해 기억할 것을 적어 두세요. 나만 볼 수 있어요.</div>'); if (emptyText) m.textContent = emptyText; body.append(m); }
     btn.textContent = text ? '고치기' : '쓰기'; btn.hidden = false;
   };
   const edit = () => {
     btn.hidden = true;
     body.innerHTML = '<textarea maxlength="2000" placeholder="예: 17살, 학생회장. 존댓말 씀. 고양이를 무서워함. 우리 캐릭터와는 소꿉친구"></textarea><div class="mbtns"><small></small><button class="mini" type="button">취소</button><button class="pill" type="button" style="padding:6px 14px;font-size:13.5px">저장</button></div>';
     const ta = $('textarea', body), cnt = $('small', body), [cancel, save] = body.querySelectorAll('button');
+    if (hint) ta.placeholder = hint;
     ta.value = text;
     const upd = () => { cnt.textContent = `${[...ta.value].length} / 2000`; };
     ta.oninput = upd; upd();
@@ -2877,6 +2878,13 @@ function profileEl(a){
   if (!accounts.some(x => x.instance === cur().instance && String(x.id) === String(a.id))){
     const slot = document.createElement('div'); $('.phead', el).append(slot);
     ready.push(fetchNotes([a.id]).then(n => slot.replaceWith(memoCard(a, n[String(a.id)]))).catch(() => slot.remove()));
+  } else if (String(a.id) === String(cur().id)){
+    /* 지금 로그인한 내 계정에도 같은 메모 (마스토돈 서버의 '개인 메모'를 나 자신에게 저장) */
+    const slot = document.createElement('div'); $('.phead', el).append(slot);
+    ready.push(fetchNotes([a.id]).then(n => slot.replaceWith(memoCard(a, n[String(a.id)], {
+      emptyText:'툿 수 계산이나 진행 상황처럼 기억해 둘 것을 적어 두세요. 나만 볼 수 있어요.',
+      hint:'예: 이번 주 툿 12개 + 답글 5개 = 17'
+    }))).catch(() => slot.remove()));
   }
   const isMe = accounts.some(x => x.instance === cur().instance && x.id === a.id);
   const pb = $('.pbtn', el);
@@ -4929,7 +4937,10 @@ function mainSettings(root){
   root.append(s2);
   /* 홈 탭 */
   const s3 = secEl('홈 탭');
-  s3.append(linkRow('sliders', '홈 탭 편집', homeTabs().map(tabLabel).join(' · '), () => nav('#/settings/tabs')));
+  const tabsRow = linkRow('sliders', '홈 탭 편집', homeTabs().map(tabLabel).join(' · '), () => nav('#/settings/tabs'));
+  s3.append(tabsRow);
+  /* 뒤로가기로 돌아왔을 때 홈 탭 편집·리스트에서 바뀐 탭 이름을 다시 적음 */
+  root.resume = () => { $('small', tabsRow).textContent = homeTabs().map(tabLabel).join(' · '); };
   s3.append(linkRow('list', '리스트 만들기·편집', '팔로우한 사람 중 일부만 모아 보는 목록', () => nav('#/settings/lists')));
   root.append(s3);
   /* 글쓰기 (서버에 저장) */
@@ -6334,7 +6345,8 @@ function route(){
   cancelNotificationOpen('route');
   if (![...TABS,'thread','user','chat','edit','settings','follows','htag','who','shot','backup'].includes(name) || (['thread','user','chat','list','tag','follows','htag','who','shot'].includes(name) && !arg)){ hsh = '#/home'; name = 'home'; }
   if (curKey && cache.has(curKey)) cache.get(curKey).y = window.scrollY;
-  if (name === 'edit' || name === 'settings') cache.delete(hsh);
+  /* 설정 첫 화면은 뒤로가기로 돌아올 때 그대로 두어 스크롤 위치를 지킨다 (새로 들어올 때는 아래 fresh 처리로 새로 만듦) */
+  if (name === 'edit' || (name === 'settings' && arg)) cache.delete(hsh);
   /* 같은 툿 재진입은 읽어 둔 타래부터 복원하고 최신 내용을 다시 확인한다. */
   const threadSeed = fresh && name === 'thread' ? cache.get(hsh)?.el.snapshotThread?.() || null : null;
   /* 새 진입의 화면 위치·조회 상태는 새로 만든다. */

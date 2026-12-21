@@ -2254,6 +2254,8 @@ function mentionsView(){
   let replyTarget = Infinity, replyTask = null, replyError = null, checking = false;
   let controller = new AbortController(), suspended = false, resumePage = false, resumeRecent = false, resumeReply = false;
   let opened = 0, trace = null, contentNoted = false;
+  /* 새로고침 중에는 목록을 맨 위에 붙잡아 둠 (사용자가 직접 화면을 만지면 놓음) */
+  let pinTop = false;
   let saved = mqStore(me);
   const replyTime = n => Date.parse(n.status?.created_at || n.created_at);
   const stOf = n => {
@@ -2342,6 +2344,11 @@ function mentionsView(){
   }
   /* 자동으로 오래된 멘션을 붙일 때도 지금 읽는 카드는 같은 위치에 둔다. */
   function redraw(keepPosition){
+    if (pinTop && root.isConnected){
+      draw(); window.scrollTo(0, 0);
+      if (!loading && !checking) pinTop = false;
+      return;
+    }
     const active = root.isConnected && keepPosition, y = window.scrollY;
     const anchor = active && [...list.children].find(c => c._n && c.getBoundingClientRect().bottom > 100);
     const id = anchor && String(anchor._n.id), top = anchor && anchor.getBoundingClientRect().top;
@@ -2460,7 +2467,10 @@ function mentionsView(){
     if (e.detail && e.detail.acct === me.acct) redraw(true);
   });
   new IntersectionObserver(es => { if (es[0].isIntersecting && !suspended && !pref.asc && !loading && !loadError && !end && items.length) loadMore(); }, {rootMargin:'400px 0px'}).observe(more);
+  const releasePin = () => { pinTop = false; };
+  ['touchstart','wheel','keydown'].forEach(t => window.addEventListener(t, releasePin, {passive:true}));
   root.suspend = () => {
+    pinTop = false;
     if (suspended) return;
     resumePage = loading; resumeRecent = loadingRecent; resumeReply = checking;
     suspended = true; gen++; controller.abort(); loadTask = null; replyTask = null; loading = false; checking = false;
@@ -2471,7 +2481,7 @@ function mentionsView(){
     if (resumePage) loadMore(false,resumeRecent);
     if (resumeReply) checkReplies(replyTarget);
   };
-  root.refresh = () => loadMore(true);
+  root.refresh = () => { pinTop = true; return loadMore(true); };
   root._notificationAccount = notificationAccount(me);
   root.pruneNotifications = draw;
   draw(); loadMore(true);

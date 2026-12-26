@@ -1443,7 +1443,8 @@ function statusMenu(st){
     if (own){
       const as = own === cur() ? '' : ` (${own.display_name || own.username} 계정)`;
       add('edit', '수정하기' + as, '좋아요·답글은 그대로 두고 내용만 고쳐요', () => editStatus(st, own));
-      if (st.visibility === 'public' || st.visibility === 'unlisted')
+      /* 마스토돈 3.5부터는 팔로워 공개 툿도 고정할 수 있음 (멘션한 사람만 툿은 안 됨) */
+      if (st.visibility !== 'direct')
         add('pin', st.pinned ? '프로필 고정 풀기' : '프로필에 고정', st.pinned ? '프로필 맨 위에서 내려요' : '내 프로필 툿 탭 맨 위에 보여요', () => togglePin(st, own));
       add('pen', '지우고 다시 쓰기', '내용을 글쓰기 창으로 불러오고 이 툿은 지워요', () => redraftStatus(st, own));
     }
